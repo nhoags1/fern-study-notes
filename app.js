@@ -3,7 +3,7 @@ const SUBJECTS = [
   { id: "java", name: "Java", blurb: "Everything from your Java study guides, learning plan and cheat sheets, merged into one place and grouped by topic." },
   { id: "terminal", name: "Terminal", blurb: "The command line on your Mac (zsh), from the very basics to running Java, Homebrew, SSH and shell scripts." },
   { id: "git", name: "Git", blurb: "Git and GitHub from the ground up, built from the night you set up this site. Includes the real errors you hit and how you fixed them." },
-  { id: "software-engineering", name: "Software Engineering", blurb: "Your CS 307 development and testing methods notes: requirements, RAD and JAD, testing, maintenance and refactoring. Each card ends with a check-yourself question." },
+  { id: "software-engineering", name: "Software Engineering", blurb: "All 13 chapters of CS 307, with extra depth from Pressman's textbook. One unit at a time, with diagrams and a check-yourself question on every card." },
   { id: "ai", name: "AI Crash Course with Fern", steps: true, blurb: "Understand AI, then build with it, in 12 short modules. Modules 1–6 explain models, tokens, training, prompts, agents and AI security, with small Java examples and your own Garden agents. Modules 7–12 are small Python projects: APIs, a tiny classifier, a local LLM, retrieval, evaluation and safe deployment." },
   { id: "python", name: "Python", blurb: "A 12-week Python course built on the official tutorial and learnpython.org, with Java comparisons all the way through. One unit per week, about 4 hours each, in 30–45 minute sessions." },
   { id: "cpp", name: "C++", soon: "Will be built from your C++ study guide, with side-by-side comparisons to Java." },
@@ -15,6 +15,7 @@ const TABS = [
   { id: "guide", label: "Guide" },
   { id: "reference", label: "Quick reference" },
   { id: "vocab", label: "Vocab" },
+  { id: "mix", label: "Easy to mix up" }, // only for subjects whose data has a "mix" list
   { id: "resources", label: "Resources" },
 ];
 
@@ -23,13 +24,43 @@ const esc = s => String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;"
 const ICON_CHEV = '<svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg>';
 const ICON_CHECK = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" aria-hidden="true"><path d="m5 12 5 5 9-10"/></svg>';
 
-/* ---------- theme: dark green by default, light on request ---------- */
+/* ---------- theme and settings: saved in this browser ---------- */
 const THEME_KEY = "fern-theme";
+const SET_KEY = "fern-settings-v1";
+const DEFAULTS = { colors: "meadow", layout: "steps", next: true, bars: true };
+const COLORS = ["meadow", "reef", "fruit", "arcade", "green"];
+let settings = { ...DEFAULTS };
+function loadSettings() {
+  try { settings = { ...DEFAULTS, ...JSON.parse(localStorage.getItem(SET_KEY)) }; } catch {}
+  if (!COLORS.includes(settings.colors)) settings.colors = DEFAULTS.colors;
+}
+/* the AI course is written as modules, so it always shows one at a time */
+const stepsOn = s => !!s.steps || settings.layout === "steps";
+function applySettings() {
+  const root = document.documentElement;
+  root.dataset.colors = settings.colors;
+  root.classList.toggle("no-next", !settings.next);
+  root.classList.toggle("no-bars", !settings.bars);
+}
+function fillSettings() {
+  const f = $("#set-form").elements;
+  f.colors.value = settings.colors;
+  f.layout.value = settings.layout;
+  f.mode.value = document.documentElement.getAttribute("data-fern-theme");
+  f.next.checked = settings.next;
+  f.bars.checked = settings.bars;
+}
+function changeSettings() {
+  const f = $("#set-form").elements, oldLayout = settings.layout;
+  settings = { colors: f.colors.value, layout: f.layout.value, next: f.next.checked, bars: f.bars.checked };
+  try { localStorage.setItem(SET_KEY, JSON.stringify(settings)); } catch {}
+  setTheme(f.mode.value, true);
+  applySettings();
+  if (route.subject === "home") drawFern(true);
+  else if (settings.layout !== oldLayout) render();
+}
 function setTheme(t, remember) {
   document.documentElement.setAttribute("data-fern-theme", t);
-  const b = $("#theme");
-  b.setAttribute("aria-pressed", t === "light");
-  $(".theme-label", b).textContent = t === "light" ? "Dark mode" : "Light mode";
   if (remember) { try { localStorage.setItem(THEME_KEY, t); } catch {} }
 }
 
@@ -69,6 +100,13 @@ function applyProgress() {
     if (b) { b.setAttribute("aria-pressed", on); $(".got-label", b).textContent = on ? "Got it" : "Mark as got it"; }
     const ta = $("textarea", card);
     if (ta && document.activeElement !== ta) ta.value = store.state.notes[id] || "";
+  });
+  document.querySelectorAll(".unit").forEach(u => {
+    const cards = u.querySelectorAll(".topic"), done = u.querySelectorAll(".topic.done").length;
+    const next = $(".topic:not(.done)", u);
+    $(".prog i", u).style.width = 100 * done / cards.length + "%";
+    $(".prog-text", u).textContent = `${done} of ${cards.length} got it`;
+    cards.forEach(c => c.classList.toggle("next", c === next));
   });
 }
 function backup() {
@@ -135,13 +173,14 @@ function render() {
     return;
   }
   const d = DATA[s.id];
+  if (route.tab === "mix" && !d.mix) route.tab = "guide";
   main.innerHTML = `
     <div class="page-head">
       <h1>${esc(s.name)}</h1>
       <p>${esc(s.blurb)}</p>
     </div>
     <div class="tabs" role="tablist">
-      ${TABS.map(t => `<a role="tab" href="#${t.id === "guide" ? s.id : s.id + "-" + t.id}" data-tab="${t.id}" aria-selected="${t.id === route.tab}">${t.label}</a>`).join("")}
+      ${TABS.filter(t => t.id !== "mix" || d.mix).map(t => `<a role="tab" href="#${t.id === "guide" ? s.id : s.id + "-" + t.id}" data-tab="${t.id}" aria-selected="${t.id === route.tab}">${t.label}</a>`).join("")}
     </div>
     <div id="panel" role="tabpanel"></div>`;
   const panel = $("#panel");
@@ -149,16 +188,17 @@ function render() {
   if (route.tab === "guide") renderGuide(panel, d);
   else if (route.tab === "reference") renderRef(panel, d);
   else if (route.tab === "vocab") renderVocab(panel, d);
+  else if (route.tab === "mix") renderMix(panel, d);
   else renderRes(panel, d);
   applyProgress();
   applySearch();
 }
 
 function renderGuide(panel, d) {
-  const steps = !!SUBJECTS.find(x => x.id === route.subject).steps;
-  const split = u => { const [a, ...b] = u.title.split(" · "); return b.length ? [a, b.join(" · ")] : ["", u.title]; };
-  const stepBar = !steps ? "" : `<nav class="steps" aria-label="Modules">${d.units.map((u, i) => `<button data-step="${i}" aria-label="${esc(u.title)}" data-tip="${esc(split(u)[1])}">${i + 1}</button>`).join("")}</nav>`;
-  const head = (u, i) => !steps ? `<h2>${esc(u.title)}</h2>` : `<p class="step-kicker">${esc(split(u)[0])} of ${d.units.length}</p><h2 tabindex="-1">${esc(split(u)[1])}</h2>`;
+  const steps = stepsOn(SUBJECTS.find(x => x.id === route.subject));
+  const split = u => { const [a, ...b] = u.title.split(" · "); return b.length ? [a, b.join(" · ")] : [`Unit ${d.units.indexOf(u) + 1}`, u.title]; };
+  const stepBar = !steps ? "" : `<nav class="steps" aria-label="Modules">${d.units.map((u, i) => `<button class="c${i % 6}" data-step="${i}" aria-label="${esc(split(u).join(": "))}" data-tip="${esc(split(u)[1])}">${i + 1}</button>`).join("")}</nav>`;
+  const head = (u, i) => !steps ? `<h2>${esc(u.title)}</h2>` : `<p class="step-kicker">${esc(split(u)[0])} of ${d.units.length}${u.ch ? ` · Chapter ${esc(u.ch)}` : ""}</p><h2 tabindex="-1">${esc(split(u)[1])}</h2>`;
   const foot = i => !steps ? "" : `<div class="step-nav">${i > 0 ? `<button class="btn" data-step="${i - 1}" data-go>← ${esc(split(d.units[i - 1])[1])}</button>` : "<span></span>"}${i < d.units.length - 1 ? `<button class="btn primary" data-step="${i + 1}" data-go>Next: ${esc(split(d.units[i + 1])[1])} →</button>` : ""}</div>`;
   const total = d.units.reduce((n, u) => n + u.topics.length, 0);
   panel.innerHTML = `
@@ -169,15 +209,18 @@ function renderGuide(panel, d) {
     </div>
     ${stepBar}
     ${d.units.map((u, i) => `
-      <section class="unit" id="u-${u.id}" data-unit="${u.id}">
-        <div class="unit-head">${head(u, i)}<p>${esc(u.blurb)}</p></div>
+      <section class="unit c${i % 6}" id="u-${u.id}" data-unit="${u.id}">
+        <div class="unit-head">${head(u, i)}<p>${esc(u.blurb)}</p>
+          <p class="prog"><span class="bar"><i></i></span><span class="prog-text"></span></p>
+          ${u.icon ? `<svg class="unit-icon" viewBox="0 0 120 120" aria-hidden="true">${u.icon}</svg>` : `<span class="unit-icon" aria-hidden="true">${i + 1}</span>`}
+        </div>
         <div class="topics">
           ${u.topics.map(t => `
             <article class="topic" data-id="${t.id}">
               <div class="topic-head">
                 <button class="disclosure" aria-expanded="false" aria-controls="b-${t.id}">
                   ${ICON_CHEV}
-                  <span class="t-title">${esc(t.title)}<span class="t-src">${esc(t.src)}</span></span>
+                  <span class="t-title"><span class="t-next">Next up</span>${esc(t.title)}<span class="t-src">${esc(t.src)}</span></span>
                   <span class="t-idea">${esc(t.idea)}</span>
                 </button>
                 <button class="got" aria-pressed="false" data-got="${t.id}">${ICON_CHECK}<span class="got-label">Mark as got it</span></button>
@@ -195,11 +238,11 @@ function renderGuide(panel, d) {
       </section>`).join("")}
     <p class="empty" id="no-results" hidden>No topics match your search.</p>`;
   if (steps) {
-    $("#jumps").innerHTML = d.units.map((u, i) => `<li><a href="#u-${u.id}" data-step="${i}" data-go>${esc(u.title)}</a></li>`).join("");
+    $("#jumps").innerHTML = d.units.map((u, i) => `<li class="c${i % 6}"><a href="#u-${u.id}" data-step="${i}" data-go>${esc(u.title)}</a></li>`).join("");
     setStep(getStep(route.subject, d.units.length), false);
     return;
   }
-  $("#jumps").innerHTML = d.units.map(u => `<li><a href="#u-${u.id}" data-jump="u-${u.id}">${esc(u.title)}</a></li>`).join("");
+  $("#jumps").innerHTML = d.units.map((u, i) => `<li class="c${i % 6}"><a href="#u-${u.id}" data-jump="u-${u.id}">${esc(u.title)}</a></li>`).join("");
   watchUnits();
 }
 
@@ -226,6 +269,19 @@ function renderVocab(panel, d) {
   $("#jumps").innerHTML = d.vocab.map((g, i) => `<li><a href="#v-${i}" data-jump="v-${i}">${esc(g.title)}</a></li>`).join("");
 }
 
+function renderMix(panel, d) {
+  const n = d.mix.reduce((k, g) => k + g.items.length, 0);
+  panel.innerHTML = `
+    <div class="toolbar"><span class="hint" style="margin-left:0">${n} look-alikes · say the difference out loud, then open to check</span></div>
+    ${d.mix.map((g, i) => `
+      <section class="vocab-group c${i % 6}" id="m-${i}">
+        <h2>${esc(g.title)}</h2>
+        <div class="mix">${g.items.map(([t, a]) => `<details data-text="${esc((t + " " + a).toLowerCase())}"><summary>${esc(t)}</summary><p>${esc(a)}</p></details>`).join("")}</div>
+      </section>`).join("")}
+    <p class="empty" id="no-results" hidden>Nothing here matches your search.</p>`;
+  $("#jumps").innerHTML = d.mix.map((g, i) => `<li class="c${i % 6}"><a href="#m-${i}" data-jump="m-${i}">${esc(g.title)}</a></li>`).join("");
+}
+
 function renderRes(panel, d) {
   const host = u => { try { return new URL(u).hostname.replace(/^www\./, ""); } catch { return ""; } };
   panel.innerHTML = `
@@ -243,16 +299,16 @@ function renderRes(panel, d) {
 }
 
 /* ---------- cover page ---------- */
-const SHORT = { python: "12-week course, one unit per week, with Java side-by-sides.", ai: "12 modules: how AI works, then small Python builds.", java: "Study guides, learning plan and cheat sheets.", terminal: "zsh on your Mac, from basics to scripts.", git: "Built from the night you set up this site.", "software-engineering": "CS 307 methods notes, with check-yourself questions." };
+const SHORT = { python: "12-week course, one unit per week, with Java side-by-sides.", ai: "12 modules: how AI works, then small Python builds.", java: "Study guides, learning plan and cheat sheets.", terminal: "zsh on your Mac, from basics to scripts.", git: "Built from the night you set up this site.", "software-engineering": "All of CS 307, with diagrams and check-yourself questions." };
 function renderCover() {
   const built = SUBJECTS.filter(s => !s.soon && DATA[s.id]);
   const cards = built.reduce((n, s) => n + DATA[s.id].units.reduce((k, u) => k + u.topics.length, 0), 0);
   const units = built.reduce((n, s) => n + DATA[s.id].units.length, 0);
   $("#facts").innerHTML = [[built.length, "subjects"], [cards, "topic cards"], [units, "units"], [SUBJECTS.length - built.length, "growing next"]]
     .map(([n, l]) => `<div><b>${n}</b>${l}</div>`).join("");
-  $("#toc").innerHTML = built.map(s => {
+  $("#toc").innerHTML = built.map((s, i) => {
     const d = DATA[s.id], total = d.units.reduce((n, u) => n + u.topics.length, 0);
-    return `<article class="toc-card"><header><h3><a href="#${s.id}" data-subject="${s.id}">${esc(s.name)}</a></h3><span class="count">${total} cards</span></header>
+    return `<article class="toc-card c${i % 6}"><header><h3><a href="#${s.id}" data-subject="${s.id}">${esc(s.name)}</a></h3><span class="count">${total} cards</span></header>
       <p class="about">${esc(SHORT[s.id] || "")}</p>
       <ol>${d.units.map(u => `<li><a href="#${s.id}" data-subject="${s.id}" data-unit="u-${u.id}"><span>${esc(u.title)}</span><span class="n">${u.topics.length}</span></a></li>`).join("")}</ol></article>`;
   }).join("");
@@ -345,7 +401,9 @@ function setOpen(card, open) {
 document.addEventListener("click", e => {
   const t = e.target;
   if (t.closest("#skip")) { e.preventDefault(); const m = route.subject === "home" ? $("#cover") : $("#main"); m.focus(); m.scrollIntoView(); return; }
-  if (t.closest("#theme")) { setTheme(document.documentElement.getAttribute("data-fern-theme") === "light" ? "dark" : "light", true); if (route.subject === "home") drawFern(true); return; }
+  if (t.closest("#open-settings")) { fillSettings(); $("#settings").showModal(); return; }
+  if (t.closest("#close-settings") || t.id === "settings") { $("#settings").close(); return; }
+  if (t.closest("#reset-settings")) { settings = { ...DEFAULTS }; fillSettings(); $("#set-form").elements.mode.value = "dark"; changeSettings(); render(); return; }
   if (t.closest("[data-home]")) { e.preventDefault(); $("#q").value = ""; go({ subject: "home", tab: "guide" }); window.scrollTo(0, 0); return; }
   if (t.closest("#backup")) { backup(); return; }
   if (t.closest("#restore")) { $("#restore-file").click(); return; }
@@ -370,6 +428,7 @@ document.addEventListener("click", e => {
   const jump = t.closest("[data-jump]");
   if (jump) { e.preventDefault(); const el = document.getElementById(jump.dataset.jump); if (el) el.scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" }); }
 });
+$("#set-form").addEventListener("change", changeSettings);
 $("#restore-file").addEventListener("change", e => { const f = e.target.files[0]; if (f) restore(f); e.target.value = ""; });
 let noteTimers = {};
 document.addEventListener("input", e => {
@@ -384,6 +443,8 @@ window.addEventListener("hashchange", () => { const r = parseHash(); if (r) { ro
   let theme = "dark";
   try { theme = localStorage.getItem(THEME_KEY) || "dark"; } catch {}
   setTheme(theme, false);
+  loadSettings();
+  applySettings();
   initStore();
   let r = parseHash();
   if (!r || (r.subject !== "home" && (!SUBJECTS.some(s => s.id === r.subject) || !TABS.some(t => t.id === r.tab)))) r = { subject: "home", tab: "guide" };
